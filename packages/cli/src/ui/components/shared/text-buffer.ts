@@ -372,6 +372,112 @@ export const findNextWordAcrossLines = (
   return null;
 };
 
+// Find next BIG word (WORD) across lines
+// Considers only whitespace as delimiter
+export const findNextBigWordAcrossLines = (
+  lines: string[],
+  cursorRow: number,
+  cursorCol: number,
+): { row: number; col: number } | null => {
+  const currentLine = lines[cursorRow] || '';
+  const chars = toCodePoints(currentLine);
+
+  let i = cursorCol;
+  // If in a non-whitespace block, move to end of it
+  if (i < chars.length && !isWhitespace(chars[i])) {
+    while (i < chars.length && !isWhitespace(chars[i])) {
+      i++;
+    }
+  }
+  // Skip whitespace
+  while (i < chars.length && isWhitespace(chars[i])) {
+    i++;
+  }
+
+  if (i < chars.length) {
+    return { row: cursorRow, col: i };
+  }
+
+  // Search subsequent lines
+  for (let row = cursorRow + 1; row < lines.length; row++) {
+    const line = lines[row] || '';
+    const lineChars = toCodePoints(line);
+
+    // Skip empty lines or lines with only whitespace, unless we need to stop
+    // For now, let's just find first non-whitespace on next non-empty line
+    let firstNonWhitespace = 0;
+    while (
+      firstNonWhitespace < lineChars.length &&
+      isWhitespace(lineChars[firstNonWhitespace])
+    ) {
+      firstNonWhitespace++;
+    }
+
+    if (firstNonWhitespace < lineChars.length) {
+      return { row, col: firstNonWhitespace };
+    }
+
+    // If we're at the last line and it's empty/whitespace, maybe stop there?
+    // Consistent with findNextWordAcrossLines, we might want to return { row, col: 0 } if no more words
+    if (row === lines.length - 1 && lineChars.length === 0) {
+      return { row, col: 0 };
+    }
+  }
+
+  return null;
+};
+
+// Find previous BIG word (WORD) across lines
+export const findPrevBigWordAcrossLines = (
+  lines: string[],
+  cursorRow: number,
+  cursorCol: number,
+): { row: number; col: number } | null => {
+  const currentLine = lines[cursorRow] || '';
+  const chars = toCodePoints(currentLine);
+
+  let i = cursorCol;
+  if (i > 0) {
+    i--;
+    // Skip whitespace going back
+    while (i >= 0 && isWhitespace(chars[i])) {
+      i--;
+    }
+    // If we are now at a non-whitespace, go to its start
+    if (i >= 0) {
+      while (i >= 0 && !isWhitespace(chars[i])) {
+        i--;
+      }
+      return { row: cursorRow, col: i + 1 };
+    }
+  }
+
+  // Search previous lines
+  for (let row = cursorRow - 1; row >= 0; row--) {
+    const line = lines[row] || '';
+    const lineChars = toCodePoints(line);
+
+    if (lineChars.length === 0) continue;
+
+    // Find last word start
+    let lastNonWhitespace = lineChars.length - 1;
+    while (lastNonWhitespace >= 0 && isWhitespace(lineChars[lastNonWhitespace])) {
+      lastNonWhitespace--;
+    }
+
+    if (lastNonWhitespace >= 0) {
+      // Go to start of this word
+      let start = lastNonWhitespace;
+      while (start >= 0 && !isWhitespace(lineChars[start])) {
+        start--;
+      }
+      return { row, col: start + 1 };
+    }
+  }
+
+  return null;
+};
+
 // Find previous word across lines
 export const findPrevWordAcrossLines = (
   lines: string[],
@@ -1242,9 +1348,13 @@ export type TextBufferAction =
   | { type: 'vim_delete_word_forward'; payload: { count: number } }
   | { type: 'vim_delete_word_backward'; payload: { count: number } }
   | { type: 'vim_delete_word_end'; payload: { count: number } }
+  | { type: 'vim_delete_big_word_forward'; payload: { count: number } }
+  | { type: 'vim_delete_big_word_backward'; payload: { count: number } }
   | { type: 'vim_change_word_forward'; payload: { count: number } }
   | { type: 'vim_change_word_backward'; payload: { count: number } }
   | { type: 'vim_change_word_end'; payload: { count: number } }
+  | { type: 'vim_change_big_word_forward'; payload: { count: number } }
+  | { type: 'vim_change_big_word_backward'; payload: { count: number } }
   | { type: 'vim_delete_line'; payload: { count: number } }
   | { type: 'vim_change_line'; payload: { count: number } }
   | { type: 'vim_delete_to_end_of_line' }
@@ -1261,6 +1371,8 @@ export type TextBufferAction =
   | { type: 'vim_move_word_forward'; payload: { count: number } }
   | { type: 'vim_move_word_backward'; payload: { count: number } }
   | { type: 'vim_move_word_end'; payload: { count: number } }
+  | { type: 'vim_move_big_word_forward'; payload: { count: number } }
+  | { type: 'vim_move_big_word_backward'; payload: { count: number } }
   | { type: 'vim_delete_char'; payload: { count: number } }
   | { type: 'vim_insert_at_cursor' }
   | { type: 'vim_append_at_cursor' }
@@ -1795,9 +1907,13 @@ function textBufferReducerLogic(
     case 'vim_delete_word_forward':
     case 'vim_delete_word_backward':
     case 'vim_delete_word_end':
+    case 'vim_delete_big_word_forward':
+    case 'vim_delete_big_word_backward':
     case 'vim_change_word_forward':
     case 'vim_change_word_backward':
     case 'vim_change_word_end':
+    case 'vim_change_big_word_forward':
+    case 'vim_change_big_word_backward':
     case 'vim_delete_line':
     case 'vim_change_line':
     case 'vim_delete_to_end_of_line':
@@ -1810,6 +1926,8 @@ function textBufferReducerLogic(
     case 'vim_move_word_forward':
     case 'vim_move_word_backward':
     case 'vim_move_word_end':
+    case 'vim_move_big_word_forward':
+    case 'vim_move_big_word_backward':
     case 'vim_delete_char':
     case 'vim_insert_at_cursor':
     case 'vim_append_at_cursor':
@@ -2104,6 +2222,14 @@ export function useTextBuffer({
     dispatch({ type: 'vim_delete_word_end', payload: { count } });
   }, []);
 
+  const vimDeleteBigWordForward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_delete_big_word_forward', payload: { count } });
+  }, []);
+
+  const vimDeleteBigWordBackward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_delete_big_word_backward', payload: { count } });
+  }, []);
+
   const vimChangeWordForward = useCallback((count: number): void => {
     dispatch({ type: 'vim_change_word_forward', payload: { count } });
   }, []);
@@ -2114,6 +2240,14 @@ export function useTextBuffer({
 
   const vimChangeWordEnd = useCallback((count: number): void => {
     dispatch({ type: 'vim_change_word_end', payload: { count } });
+  }, []);
+
+  const vimChangeBigWordForward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_change_big_word_forward', payload: { count } });
+  }, []);
+
+  const vimChangeBigWordBackward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_change_big_word_backward', payload: { count } });
   }, []);
 
   const vimDeleteLine = useCallback((count: number): void => {
@@ -2166,6 +2300,14 @@ export function useTextBuffer({
 
   const vimMoveWordEnd = useCallback((count: number): void => {
     dispatch({ type: 'vim_move_word_end', payload: { count } });
+  }, []);
+
+  const vimMoveBigWordForward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_move_big_word_forward', payload: { count } });
+  }, []);
+
+  const vimMoveBigWordBackward = useCallback((count: number): void => {
+    dispatch({ type: 'vim_move_big_word_backward', payload: { count } });
   }, []);
 
   const vimDeleteChar = useCallback((count: number): void => {
@@ -2470,9 +2612,13 @@ export function useTextBuffer({
       vimDeleteWordForward,
       vimDeleteWordBackward,
       vimDeleteWordEnd,
+      vimDeleteBigWordForward,
+      vimDeleteBigWordBackward,
       vimChangeWordForward,
       vimChangeWordBackward,
       vimChangeWordEnd,
+      vimChangeBigWordForward,
+      vimChangeBigWordBackward,
       vimDeleteLine,
       vimChangeLine,
       vimDeleteToEndOfLine,
@@ -2485,6 +2631,8 @@ export function useTextBuffer({
       vimMoveWordForward,
       vimMoveWordBackward,
       vimMoveWordEnd,
+      vimMoveBigWordForward,
+      vimMoveBigWordBackward,
       vimDeleteChar,
       vimInsertAtCursor,
       vimAppendAtCursor,
@@ -2712,6 +2860,14 @@ export interface TextBuffer {
    */
   vimDeleteWordEnd: (count: number) => void;
   /**
+   * Delete N BIG words forward from cursor position (vim 'dW' command)
+   */
+  vimDeleteBigWordForward: (count: number) => void;
+  /**
+   * Delete N BIG words backward from cursor position (vim 'dB' command)
+   */
+  vimDeleteBigWordBackward: (count: number) => void;
+  /**
    * Change N words forward from cursor position (vim 'cw' command)
    */
   vimChangeWordForward: (count: number) => void;
@@ -2723,6 +2879,14 @@ export interface TextBuffer {
    * Change to end of N words from cursor position (vim 'ce' command)
    */
   vimChangeWordEnd: (count: number) => void;
+  /**
+   * Change N BIG words forward from cursor position (vim 'cW' command)
+   */
+  vimChangeBigWordForward: (count: number) => void;
+  /**
+   * Change N BIG words backward from cursor position (vim 'cB' command)
+   */
+  vimChangeBigWordBackward: (count: number) => void;
   /**
    * Delete N lines from cursor position (vim 'dd' command)
    */
@@ -2771,6 +2935,14 @@ export interface TextBuffer {
    * Move cursor to end of Nth word (vim 'e' command)
    */
   vimMoveWordEnd: (count: number) => void;
+  /**
+   * Move cursor forward N BIG words (vim 'W' command)
+   */
+  vimMoveBigWordForward: (count: number) => void;
+  /**
+   * Move cursor backward N BIG words (vim 'B' command)
+   */
+  vimMoveBigWordBackward: (count: number) => void;
   /**
    * Delete N characters at cursor (vim 'x' command)
    */
