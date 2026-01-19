@@ -15,6 +15,8 @@ import {
   isCombiningMark,
   findNextWordAcrossLines,
   findPrevWordAcrossLines,
+  findNextFullWordAcrossLines,
+  findPrevFullWordAcrossLines,
   findWordEndInLine,
 } from './text-buffer.js';
 import { cpLen, toCodePoints } from '../../utils/textUtils.js';
@@ -56,6 +58,8 @@ export type VimAction = Extract<
   | { type: 'vim_move_down' }
   | { type: 'vim_move_word_forward' }
   | { type: 'vim_move_word_backward' }
+  | { type: 'vim_move_full_word_forward' }
+  | { type: 'vim_move_full_word_backward' }
   | { type: 'vim_move_word_end' }
   | { type: 'vim_delete_char' }
   | { type: 'vim_insert_at_cursor' }
@@ -527,6 +531,53 @@ export function handleVimAction(
           col = nextWord.col;
         } else {
           // No more words to move to
+          break;
+        }
+      }
+
+      return {
+        ...state,
+        cursorRow: row,
+        cursorCol: col,
+        preferredCol: null,
+      };
+    }
+
+    case 'vim_move_full_word_forward': {
+      const { count } = action.payload;
+      let row = cursorRow;
+      let col = cursorCol;
+
+      for (let i = 0; i < count; i++) {
+        const nextWord = findNextFullWordAcrossLines(lines, row, col);
+        if (nextWord) {
+          row = nextWord.row;
+          col = nextWord.col;
+        } else {
+          // No more words to move to
+          break;
+        }
+      }
+
+      return {
+        ...state,
+        cursorRow: row,
+        cursorCol: col,
+        preferredCol: null,
+      };
+    }
+
+    case 'vim_move_full_word_backward': {
+      const { count } = action.payload;
+      let row = cursorRow;
+      let col = cursorCol;
+
+      for (let i = 0; i < count; i++) {
+        const prevWord = findPrevFullWordAcrossLines(lines, row, col);
+        if (prevWord) {
+          row = prevWord.row;
+          col = prevWord.col;
+        } else {
           break;
         }
       }
