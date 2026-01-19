@@ -212,6 +212,56 @@ export const findPrevFullWordStartInLine = (
   return i + 1;
 };
 
+// Find full word end within a line
+// A full word consists of any non-whitespace characters.
+export const findFullWordEndInLine = (
+  line: string,
+  col: number,
+): number | null => {
+  const chars = toCodePoints(line);
+  let i = col;
+
+  // If we're already at the end of a full word, advance to next full word
+  const atEndOfWordChar =
+    i < chars.length &&
+    !isWhitespace(chars[i]) &&
+    (i + 1 >= chars.length || isWhitespace(chars[i + 1]));
+
+  if (atEndOfWordChar) {
+    i++;
+    // Skip whitespace to find next word
+    while (i < chars.length && isWhitespace(chars[i])) {
+      i++;
+    }
+  }
+
+  // If we're on whitespace, find next word
+  if (i < chars.length && isWhitespace(chars[i])) {
+    while (i < chars.length && isWhitespace(chars[i])) {
+      i++;
+    }
+  }
+
+  // Move to end of current full word
+  let foundWord = false;
+  let lastBaseCharPos = -1;
+
+  if (i < chars.length && !isWhitespace(chars[i])) {
+    // Found a word, move to its end
+    while (i < chars.length && !isWhitespace(chars[i])) {
+      foundWord = true;
+      lastBaseCharPos = i;
+      i++;
+    }
+  }
+
+  if (foundWord && lastBaseCharPos >= col) {
+    return lastBaseCharPos;
+  }
+
+  return null;
+};
+
 // Find word end within a line
 export const findWordEndInLine = (line: string, col: number): number | null => {
   const chars = toCodePoints(line);
@@ -300,6 +350,73 @@ export const findWordEndInLine = (line: string, col: number): number | null => {
   // Return the position of the last base character, not combining marks
   if (foundWord && lastBaseCharPos >= col) {
     return lastBaseCharPos;
+  }
+
+  return null;
+};
+
+// Find next full word end across lines
+export const findNextFullWordEndAcrossLines = (
+  lines: string[],
+  cursorRow: number,
+  cursorCol: number,
+): { row: number; col: number } | null => {
+  // First try current line
+  const currentLine = lines[cursorRow] || '';
+  const colInCurrentLine = findFullWordEndInLine(currentLine, cursorCol);
+
+  if (colInCurrentLine !== null) {
+    return { row: cursorRow, col: colInCurrentLine };
+  }
+
+  // Search subsequent lines
+  for (let row = cursorRow + 1; row < lines.length; row++) {
+    const line = lines[row] || '';
+    const chars = toCodePoints(line);
+
+    // For empty lines, if we haven't found any words yet, return the empty line
+    if (chars.length === 0) {
+      // Check if there are any words in remaining lines
+      let hasWordsInLaterLines = false;
+      for (let laterRow = row + 1; laterRow < lines.length; laterRow++) {
+        const laterLine = lines[laterRow] || '';
+        const laterChars = toCodePoints(laterLine);
+        let firstNonWhitespace = 0;
+        while (
+          firstNonWhitespace < laterChars.length &&
+          isWhitespace(laterChars[firstNonWhitespace])
+        ) {
+          firstNonWhitespace++;
+        }
+        if (firstNonWhitespace < laterChars.length) {
+          hasWordsInLaterLines = true;
+          break;
+        }
+      }
+
+      // If no words in later lines, return the empty line
+      if (!hasWordsInLaterLines) {
+        return { row, col: 0 };
+      }
+      continue;
+    }
+
+    // Find first non-whitespace
+    let firstNonWhitespace = 0;
+    while (
+      firstNonWhitespace < chars.length &&
+      isWhitespace(chars[firstNonWhitespace])
+    ) {
+      firstNonWhitespace++;
+    }
+
+    if (firstNonWhitespace < chars.length) {
+      // For word end, find the end of the first word
+      const endCol = findFullWordEndInLine(line, firstNonWhitespace);
+      if (endCol !== null) {
+        return { row, col: endCol };
+      }
+    }
   }
 
   return null;
@@ -1417,6 +1534,7 @@ export type TextBufferAction =
   | { type: 'vim_move_full_word_forward'; payload: { count: number } }
   | { type: 'vim_move_full_word_backward'; payload: { count: number } }
   | { type: 'vim_move_word_end'; payload: { count: number } }
+  | { type: 'vim_move_full_word_end'; payload: { count: number } }
   | { type: 'vim_delete_char'; payload: { count: number } }
   | { type: 'vim_insert_at_cursor' }
   | { type: 'vim_append_at_cursor' }
@@ -1968,6 +2086,7 @@ function textBufferReducerLogic(
     case 'vim_move_full_word_forward':
     case 'vim_move_full_word_backward':
     case 'vim_move_word_end':
+    case 'vim_move_full_word_end':
     case 'vim_delete_char':
     case 'vim_insert_at_cursor':
     case 'vim_append_at_cursor':
@@ -2334,6 +2453,10 @@ export function useTextBuffer({
     dispatch({ type: 'vim_move_word_end', payload: { count } });
   }, []);
 
+  const vimMoveFullWordEnd = useCallback((count: number): void => {
+    dispatch({ type: 'vim_move_full_word_end', payload: { count } });
+  }, []);
+
   const vimDeleteChar = useCallback((count: number): void => {
     dispatch({ type: 'vim_delete_char', payload: { count } });
   }, []);
@@ -2653,6 +2776,7 @@ export function useTextBuffer({
       vimMoveFullWordForward,
       vimMoveFullWordBackward,
       vimMoveWordEnd,
+      vimMoveFullWordEnd,
       vimDeleteChar,
       vimInsertAtCursor,
       vimAppendAtCursor,
@@ -2947,6 +3071,10 @@ export interface TextBuffer {
    * Move cursor to end of Nth word (vim 'e' command)
    */
   vimMoveWordEnd: (count: number) => void;
+  /**
+   * Move cursor to end of Nth full word (vim 'E' command)
+   */
+  vimMoveFullWordEnd: (count: number) => void;
   /**
    * Delete N characters at cursor (vim 'x' command)
    */

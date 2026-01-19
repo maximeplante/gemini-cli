@@ -459,6 +459,13 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
             return true;
           }
 
+          case 'E': {
+            // Normal full word end movement
+            buffer.vimMoveFullWordEnd(repeatCount);
+            dispatch({ type: 'CLEAR_COUNT' });
+            return true;
+          }
+
           case 'j': {
             // Check if this is part of a change command (cj)
             if (state.pendingOperator === 'c') {

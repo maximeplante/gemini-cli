@@ -386,6 +386,45 @@ describe('vim-buffer-actions', () => {
       });
     });
 
+    describe('vim_move_full_word_end (E)', () => {
+      it('should move to end of current full word (skipping punctuation)', () => {
+        const state = createTestState(['hello.world test'], 0, 0);
+        const action = {
+          type: 'vim_move_full_word_end' as const,
+          payload: { count: 1 },
+        };
+
+        const result = handleVimAction(state, action);
+        expect(result).toHaveOnlyValidCharacters();
+        expect(result.cursorCol).toBe(10); // End of 'hello.world' ('d' is at index 10)
+      });
+
+      it('should move to end of next full word if already at end', () => {
+        const state = createTestState(['hello.world test'], 0, 10);
+        const action = {
+          type: 'vim_move_full_word_end' as const,
+          payload: { count: 1 },
+        };
+
+        const result = handleVimAction(state, action);
+        expect(result).toHaveOnlyValidCharacters();
+        expect(result.cursorCol).toBe(15); // End of 'test' ('t' is at index 15)
+      });
+
+      it('should move across empty lines', () => {
+        const state = createTestState(['hello.world', '', 'test'], 0, 11); // At end of 'hello.world'
+        const action = {
+          type: 'vim_move_full_word_end' as const,
+          payload: { count: 1 },
+        };
+
+        const result = handleVimAction(state, action);
+        expect(result).toHaveOnlyValidCharacters();
+        expect(result.cursorRow).toBe(2);
+        expect(result.cursorCol).toBe(3); // End of 'test'
+      });
+    });
+
     describe('vim_move_word_end', () => {
       it('should move to end of current word', () => {
         const state = createTestState(['hello world'], 0, 0);
