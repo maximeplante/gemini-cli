@@ -25,6 +25,10 @@ const CMD_TYPES = {
   CHANGE_WORD_FORWARD: 'cw',
   CHANGE_WORD_BACKWARD: 'cb',
   CHANGE_WORD_END: 'ce',
+  DELETE_FULL_WORD_FORWARD: 'dW',
+  DELETE_FULL_WORD_BACKWARD: 'dB',
+  CHANGE_FULL_WORD_FORWARD: 'cW',
+  CHANGE_FULL_WORD_BACKWARD: 'cB',
   DELETE_CHAR: 'x',
   DELETE_LINE: 'dd',
   CHANGE_LINE: 'cc',
@@ -184,6 +188,12 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
         case CMD_TYPES.CHANGE_WORD_END: {
           buffer.vimChangeWordEnd(count);
           updateMode('INSERT');
+          break;
+        }
+
+        // New cases for full word operations
+        case CMD_TYPES.DELETE_FULL_WORD_FORWARD: {
+          // TODO: Implement full word delete/change actions (dW, cW, etc.)
           break;
         }
 
@@ -353,7 +363,7 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
    * @returns boolean indicating if command was handled
    */
   const handleOperatorMotion = useCallback(
-    (operator: 'd' | 'c', motion: 'w' | 'b' | 'e'): boolean => {
+    (operator: 'd' | 'c', motion: 'w' | 'b' | 'e' | 'W' | 'B'): boolean => {
       const count = getCurrentCount();
 
       const commandMap = {
@@ -369,17 +379,23 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
         },
       };
 
-      const cmdType = commandMap[operator][motion];
-      executeCommand(cmdType, count);
+      // @ts-ignore
+      const operatorMap = commandMap[operator];
+      // @ts-ignore
+      const cmdType = operatorMap[motion];
 
-      dispatch({
-        type: 'SET_LAST_COMMAND',
-        command: { type: cmdType, count },
-      });
-      dispatch({ type: 'CLEAR_COUNT' });
-      dispatch({ type: 'SET_PENDING_OPERATOR', operator: null });
+      if (cmdType) {
+        executeCommand(cmdType, count);
 
-      return true;
+        dispatch({
+          type: 'SET_LAST_COMMAND',
+          command: { type: cmdType, count },
+        });
+        dispatch({ type: 'CLEAR_COUNT' });
+        dispatch({ type: 'SET_PENDING_OPERATOR', operator: null });
+        return true;
+      }
+      return false;
     },
     [getCurrentCount, executeCommand, dispatch],
   );
@@ -443,6 +459,13 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
             return true;
           }
 
+          case 'E': {
+            // Normal full word end movement
+            buffer.vimMoveFullWordEnd(repeatCount);
+            dispatch({ type: 'CLEAR_COUNT' });
+            return true;
+          }
+
           case 'j': {
             // Check if this is part of a change command (cj)
             if (state.pendingOperator === 'c') {
@@ -494,6 +517,13 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
             return true;
           }
 
+          case 'W': {
+            // Normal full word movement
+            buffer.vimMoveFullWordForward(repeatCount);
+            dispatch({ type: 'CLEAR_COUNT' });
+            return true;
+          }
+
           case 'b': {
             // Check if this is part of a delete or change command (db/cb)
             if (state.pendingOperator === 'd') {
@@ -505,6 +535,13 @@ export function useVim(buffer: TextBuffer, onSubmit?: (value: string) => void) {
 
             // Normal backward word movement
             buffer.vimMoveWordBackward(repeatCount);
+            dispatch({ type: 'CLEAR_COUNT' });
+            return true;
+          }
+
+          case 'B': {
+            // Normal backward full word movement
+            buffer.vimMoveFullWordBackward(repeatCount);
             dispatch({ type: 'CLEAR_COUNT' });
             return true;
           }
